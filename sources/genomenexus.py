@@ -45,6 +45,16 @@ OTHER_GENE_TYPES = {
 }
 
 
+# the position part of a cdot: c.2264T>C -> 2264, c.672+1G>A -> 672+1, c.2235_2249del -> 2235_2249
+CDOT_POSITION_RE = re.compile(r"c\.(?P<position>[-*]?\d+(?:[+-]\d+)?(?:_[-*]?\d+(?:[+-]\d+)?)?)")
+
+
+def cdot_position(cdot) -> str | None:
+    """The position of a cdot, or of the cdot in a hgvsc (ENST00000269571.5:c.2264T>C), None if there is none"""
+    match = CDOT_POSITION_RE.search(str(cdot or ""))
+    return match.group("position") if match else None
+
+
 def gene_type_html(label: str, color: str, tooltip: str = "") -> str:
     """
     The role of the gene: a band across the card with a colored bar on the left and a pale background of the same color.
@@ -242,22 +252,32 @@ class GenomeNexus(Source):
         Returns the consequences of the variant for the transcript that was searched for, so the exon
         and protein position are the ones the user expects. Genome Nexus uses ensembl transcripts,
         if none of them belongs to the searched transcript its own choice for the gene is returned.
+
+        Genome Nexus links a refseq transcript to an ensembl transcript without its version, and sometimes to an
+        older one with other numbering (NM_004448 to ENST00000540147: ERBB2 p.L725S instead of p.L755S). So a
+        transcript is only used when its cdot has the position of the searched cdot, if one of them has.
         """
         annotation_summary = annotation.get("annotation_summary") or {}
         default = annotation_summary.get("transcriptConsequenceSummary") or {}
+        summaries = annotation_summary.get("transcriptConsequenceSummaries") or []
 
         searched = str(self.variant.get("transcript") or "").split(".")[0].upper()
+        if not searched:
+            return default
         ensembl_ids = {
             consequence.get("transcript_id")
             for consequence in annotation.get("transcript_consequences") or []
             if searched in [str(refseq).split(".")[0].upper() for refseq in consequence.get("refseq_transcript_ids") or []]
         }
-        if not searched or default.get("transcriptId") in ensembl_ids:
-            return default
-        for summary in annotation_summary.get("transcriptConsequenceSummaries") or []:
-            if summary.get("transcriptId") in ensembl_ids:
-                return summary
-        return default
+        linked = [summary for summary in [default, *summaries] if summary.get("transcriptId") in ensembl_ids]
+
+        # the linked transcripts first, then the choice of Genome Nexus, then the others
+        position = cdot_position(self.variant.get("cdot"))
+        if position:
+            for summary in [*linked, default, *summaries]:
+                if cdot_position(summary.get("hgvsc")) == position:
+                    return summary
+        return linked[0] if linked else default
 
     async def get_hotspot_changes(self, gene: str, residue: str) -> dict[str, dict]:
         """
