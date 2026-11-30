@@ -56,7 +56,8 @@ def search(request: Request, search: str):
     # had some problems with getting the proper server url from the client
     # so create the url on the server and just pass it on
     websocket_url = f"{request.base_url}ws/{search}"
-    websocket_url = websocket_url.replace("https:", "ws:").replace("http:", "ws:")
+    # a page on https may only open a secure websocket (wss), the browser blocks ws
+    websocket_url = websocket_url.replace("https:", "wss:").replace("http:", "ws:")
 
     return templates.TemplateResponse(
         "index.html.jinja2", 
