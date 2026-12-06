@@ -1,5 +1,6 @@
 import asyncio
 import math
+import re
 import urllib.parse
 
 import numpy as np
@@ -44,6 +45,10 @@ FEATURE_DISPLAY_NAMES = {
 
 # the number of features to show of the 18 the score is based on
 FEATURES_SHOWN = 4
+
+# a substitution of a single base, also in an intron or UTR: c.2573T>G, c.672+1G>A, c.-12C>T, c.*45A>G
+SUBSTITUTION_RE = re.compile(r"c\.[-*]?\d+(?:[+-]\d+)?[ACGT]>[ACGT]")
+SUBSTITUTIONS_ONLY = "AlphaGenome only has scores for substitutions of a single base."
 
 
 def _features_html(rows: list[tuple]) -> str:
@@ -175,6 +180,13 @@ class AlphaGenome(Source):
         Looks up the precomputed AlphaGenome Variant Impact (AVI) score of the variant in the AlphaGenome Atlas.
         AlphaGenome only supports GRCh38, so the hg38 genomic coordinates of the transcript:cdot are used.
         """
+        # the cdot already tells if it is a substitution, so other variants don't wait for the hg38 position
+        if not SUBSTITUTION_RE.fullmatch(self.variant["cdot"]):
+            self.html_text = SUBSTITUTIONS_ONLY
+            self.found = False
+            self.complete = True
+            return
+
         resolved = await self.resolve_coordinates(build="GRCh38")
         if resolved is None:
             self.html_text = "Could not determine the hg38 position of this variant."
@@ -186,7 +198,7 @@ class AlphaGenome(Source):
 
         # the Atlas answers 'Reference or alternate bases length > 1 not yet supported' for anything else
         if len(ref) != 1 or len(alt) != 1:
-            self.html_text = "AlphaGenome only has scores for substitutions of a single base."
+            self.html_text = SUBSTITUTIONS_ONLY
             self.found = False
             self.complete = True
             return
