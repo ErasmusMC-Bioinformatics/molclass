@@ -70,7 +70,8 @@ def get_release_tag() -> str:
         resp.raise_for_status()
         json = resp.json()
         tag = json["tag_name"]
-    return tag
+    # the tags were 1.2.10 and are now v1.3.0, the page already writes the v in front
+    return tag.removeprefix("v")
 
 def get_release_year():
     try:
